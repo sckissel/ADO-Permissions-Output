@@ -295,6 +295,17 @@ within ADO groups are recursively resolved to their individual members. This
 uses only the ADO Graph API and requires no additional Entra modules or
 managed identity configuration.
 
+Nested ADO groups are expanded too, with one exception. A collection-scoped
+group such as `[Org]\Project Collection Valid Users` contains every project's
+`[Project]\Project Valid Users` group, so when the walk reaches another
+project's group through a collection-scoped group, the report emits the
+membership row for that group but does not expand its members into the current
+project's file. Each project's own file still lists its own members. A group
+from another project that was added directly to one of this project's groups is
+a real cross-project grant and is still expanded. Project ownership is taken
+from the group's domain, not its `[Name]\` prefix, so a project that shares the
+organization's name is handled correctly.
+
 > [!NOTE]
 > When `-RecurseAADGroups` is enabled, AAD/Entra group members are resolved
 > using the ADO Contribution HierarchyQuery API, which returns the real Entra

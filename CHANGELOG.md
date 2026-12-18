@@ -3,6 +3,22 @@ title: Changelog
 description: Version history and notable changes for ADO Permissions Output
 ---
 
+## Unreleased
+
+### Fixed
+
+* **Membership files no longer contain every other project's members (#9).** A
+  collection-scoped group such as `[Org]\Project Collection Valid Users` reaches a
+  project's group list through the ACL harvest, and it contains every project's
+  `[Project]\Project Valid Users` group. The nested-group walk expanded each of those, so
+  with `-allProjects True -IncludeMembership True` every project's membership file listed
+  the members of every other project. The walk now emits the membership row for another
+  project's group reached through a collection-scoped group but does not expand its
+  members; that project's own file still lists them. A group from another project nested
+  directly in one of this project's groups is a real grant and is still expanded.
+  Ownership is read from the group's domain rather than its `[Name]\` prefix, because a
+  project can share the organization's name.
+
 ## v1.1.4 (2026-05-26)
 
 ### Fixed
