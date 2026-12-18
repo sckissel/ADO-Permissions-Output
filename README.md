@@ -166,6 +166,7 @@ is never modified by the pipeline.
 ### Local / Manual Execution
 
 ```powershell
+# -projectName also accepts a comma-delimited list, e.g. "ProjA,ProjB"
 ./SecurityMain.ps1 `
     -PAT "<your-pat-token>" `
     -VSTSMasterAcct "yourorg" `

@@ -12,7 +12,7 @@ param (
     [string]$PAT,
     [Parameter(Mandatory=$true, HelpMessage="Enter the ADO organization name")]
     [string]$VSTSMasterAcct,
-    [Parameter(Mandatory=$true, HelpMessage="Enter the ADO project name")]
+    [Parameter(Mandatory=$true, HelpMessage="Enter one or more ADO project names, comma-delimited (e.g. 'ProjA,ProjB'). Ignored when -allProjects is True")]
     [string]$projectName,
     [Parameter(Mandatory=$false, HelpMessage="Enter True or False for obtaining permissions from all projects in the ADO Org")]
     [string]$allProjects,

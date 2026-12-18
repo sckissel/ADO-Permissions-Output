@@ -575,7 +575,14 @@ function Get-GroupMembershipReport(){
                         }
                     }
                     elseif ($item.memberDescriptor -like "vssgp.*") {
-                        if ($vssGroupsResolved.Add($item.memberDescriptor)) {
+                        # Don't expand another project's groups into this project's report. Org-level
+                        # groups such as Project Collection Valid Users contain every project's
+                        # Project Valid Users group; the membership row above is still emitted.
+                        $nestedScope = if ($memberDetails.principalName -match '^\[([^\]]+)\]\\') { $Matches[1] } else { $null }
+                        if ($nestedScope -and $nestedScope -ne $projectDisplayName -and $nestedScope -ne $VSTSMasterAcct -and $nestedScope -ne 'TEAM FOUNDATION') {
+                            Write-Log -Message "Not recursing into other project's group: $($memberDetails.principalName)" -Level 'Info' -FunctionName 'Resolve-GroupMembers'
+                        }
+                        elseif ($vssGroupsResolved.Add($item.memberDescriptor)) {
                             Write-Log -Message "Recursing into nested VSS group: $($memberDetails.displayName)" -Level 'Info' -FunctionName 'Resolve-GroupMembers'
                             Resolve-GroupMembers -descriptor $item.memberDescriptor `
                                 -parentName $memberDetails.principalName `
