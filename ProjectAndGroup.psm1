@@ -459,9 +459,20 @@ function Get-GroupMembershipReport(){
         return $rawDisplayName
     }
 
+    # Valid Users groups (Project Collection Valid Users, Project Valid Users) have a SID ending
+    # in -0-0-0-0-3; a vssgp descriptor is "vssgp." plus the base64url-encoded SID.
+    function Test-IsValidUsersGroup {
+        param([string]$descriptor)
+        if ($descriptor -notlike 'vssgp.*') { return $false }
+        $b64 = $descriptor.Substring(6).Replace('-', '+').Replace('_', '/')
+        $b64 = $b64.PadRight($b64.Length + (4 - $b64.Length % 4) % 4, '=')
+        try { return ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) -like 'S-1-9-*-0-0-0-0-3') }
+        catch { return $false }
+    }
+
     # Helper: resolve members of a group descriptor (direction=down)
     function Resolve-GroupMembers {
-        param($descriptor, $parentName, $projectDisplayName, $groupType, $groupDescription, [bool]$recurseAAD = $false)
+        param($descriptor, $parentName, $projectDisplayName, $groupType, $groupDescription, [bool]$recurseAAD = $false, [bool]$underValidUsers = $false, [bool]$nested = $false)
 
         $memberShipUri = $userParams.HTTP_preFix + "://vssps.dev.azure.com/" + $VSTSMasterAcct + "/_apis/Graph/Memberships/" + $descriptor + "?direction=down"
         try {
@@ -473,6 +484,10 @@ function Get-GroupMembershipReport(){
         }
 
         foreach ($item in $members.value) {
+            # A group first walked under Valid Users can be walked again through a real grant; don't repeat its rows.
+            # Top-level walks always emit, since they carry the group's real type and description.
+            $edgeKey = "$descriptor|$($item.memberDescriptor)"
+            $isNewEdge = $underValidUsers -or -not ($nested -and $restrictedEdges.Contains($edgeKey))
             # Try in-memory user match first (fast path) via descriptor index
             $matchedUser = $allUsersByDescriptor[$item.memberDescriptor]
             if ($matchedUser) {
@@ -504,7 +519,7 @@ function Get-GroupMembershipReport(){
                     Status           = if ($entInfo) { $entInfo.Status } else { $null }
                     LastAccessedDate = if ($entInfo) { $entInfo.LastAccessedDate } else { $null }
                 }
-                $outputResult.Add($details)
+                if ($isNewEdge) { $outputResult.Add($details); if ($underValidUsers) { [void]$restrictedEdges.Add($edgeKey) } }
                 if ($outputResult.Count -ge $bufferLimit) { . $flushOutput }
             }
             else {
@@ -563,7 +578,7 @@ function Get-GroupMembershipReport(){
                     Status           = if ($entInfo) { $entInfo.Status } else { $null }
                     LastAccessedDate = if ($entInfo) { $entInfo.LastAccessedDate } else { $null }
                 }
-                $outputResult.Add($details)
+                if ($isNewEdge) { $outputResult.Add($details); if ($underValidUsers) { [void]$restrictedEdges.Add($edgeKey) } }
                 if ($outputResult.Count -ge $bufferLimit) { . $flushOutput }
 
                 # Recursively resolve nested groups - both AAD (via HierarchyQuery to capture
@@ -577,9 +592,9 @@ function Get-GroupMembershipReport(){
                         }
                     }
                     elseif ($item.memberDescriptor -like "vssgp.*") {
-                        # Don't expand another project's group reached through a collection group such as
-                        # Project Collection Valid Users (#9). Ownership uses the domain, not the [Name]\ prefix,
-                        # since a project can share the org's name.
+                        # Below Project Collection Valid Users, which holds every project's Valid Users group (#9),
+                        # don't expand another project's groups at any depth. Real grants expand, even after such a walk.
+                        # Ownership uses the domain, not the [Name]\ prefix, since a project can share the org's name.
                         $nestedGroup = $groupsByDescriptor[$item.memberDescriptor]
                         $nestedDomain = if ($nestedGroup -and $nestedGroup.domain) { $nestedGroup.domain } else { $memberDetails.domain }
                         $ownerMatch = [regex]::Match([string]$nestedDomain, '^vstfs:///Classification/TeamProject/(.+)$')
@@ -587,8 +602,21 @@ function Get-GroupMembershipReport(){
                         $currentProjectId = $projectNameToId[$projectDisplayName]
                         $parentGroup = $groupsByDescriptor[$descriptor]
                         $parentIsCollectionScoped = ($parentGroup -and $parentGroup.domain -and $parentGroup.domain -notlike 'vstfs:///Classification/TeamProject/*')
-                        if ($parentIsCollectionScoped -and $ownerProjectId -and $currentProjectId -and $ownerProjectId -ne $currentProjectId) {
-                            Write-Log -Message "Not expanding another project's group reached through collection group ${parentName}: $($memberDetails.principalName)" -Level 'Info' -FunctionName 'Resolve-GroupMembers'
+                        $inValidUsers = ($underValidUsers -or ($parentIsCollectionScoped -and (Test-IsValidUsersGroup -descriptor $descriptor)))
+                        if ($inValidUsers -and $ownerProjectId -and $currentProjectId -and $ownerProjectId -ne $currentProjectId) {
+                            Write-Log -Message "Not expanding another project's group reached through Project Collection Valid Users via ${parentName}: $($memberDetails.principalName)" -Level 'Info' -FunctionName 'Resolve-GroupMembers'
+                        }
+                        elseif ($inValidUsers) {
+                            if (-not $vssGroupsResolved.Contains($item.memberDescriptor) -and $vssGroupsResolvedUnderValidUsers.Add($item.memberDescriptor)) {
+                                Write-Log -Message "Recursing into nested VSS group under Project Collection Valid Users: $($memberDetails.displayName)" -Level 'Info' -FunctionName 'Resolve-GroupMembers'
+                                Resolve-GroupMembers -descriptor $item.memberDescriptor `
+                                    -parentName $memberDetails.principalName `
+                                    -projectDisplayName $projectDisplayName `
+                                    -groupType "Group" `
+                                    -groupDescription $null `
+                                    -recurseAAD $recurseAAD `
+                                    -underValidUsers $true
+                            }
                         }
                         elseif ($vssGroupsResolved.Add($item.memberDescriptor)) {
                             Write-Log -Message "Recursing into nested VSS group: $($memberDetails.displayName)" -Level 'Info' -FunctionName 'Resolve-GroupMembers'
@@ -597,7 +625,8 @@ function Get-GroupMembershipReport(){
                                 -projectDisplayName $projectDisplayName `
                                 -groupType "Group" `
                                 -groupDescription $null `
-                                -recurseAAD $recurseAAD
+                                -recurseAAD $recurseAAD `
+                                -nested $true
                         }
                     }
                 }
@@ -804,6 +833,8 @@ function Get-GroupMembershipReport(){
         $outputResult = [System.Collections.Generic.List[PSObject]]::new()
         $aadGroupsResolved = [System.Collections.Generic.HashSet[string]]::new()
         $vssGroupsResolved = [System.Collections.Generic.HashSet[string]]::new()
+        $vssGroupsResolvedUnderValidUsers = [System.Collections.Generic.HashSet[string]]::new()
+        $restrictedEdges = [System.Collections.Generic.HashSet[string]]::new()
 
         # Streaming output per project. State in [ref] so dot-sourced flush works
         # from nested helpers (Resolve-*) without child-scope assignments being lost.
@@ -924,6 +955,8 @@ function Get-GroupMembershipReport(){
         $outputResult     = $null
         $aadGroupsResolved = $null
         $vssGroupsResolved = $null
+        $vssGroupsResolvedUnderValidUsers = $null
+        $restrictedEdges = $null
         [System.GC]::Collect()
         [System.GC]::WaitForPendingFinalizers()
         [System.GC]::Collect()

@@ -13,6 +13,8 @@ BeforeAll {
         ProjBId   = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
         # A project that shares the organization's name.
         OrgProjId = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+        # Project Collection Valid Users is recognized by its well-known SID suffix, not its name.
+        PcvuDesc  = 'vssgp.' + ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('S-1-9-1551374245-1111111111-2222222222-3333333333-4444444444-0-0-0-0-3')).TrimEnd('=').Replace('+', '-').Replace('/', '_'))
     }
 
     function global:Invoke-XProjReport {
@@ -53,12 +55,15 @@ Describe 'Nested groups owned by another project are not expanded (issue #9)' {
             $fx = $global:XProjFx
             $collDomain = 'vstfs:///Framework/IdentityDomain/11111111-1111-1111-1111-111111111111'
             $groups = @{
-                'vssgp.pcvu'   = [PSCustomObject]@{ descriptor = 'vssgp.pcvu';   displayName = 'Project Collection Valid Users'; principalName = '[testorg]\Project Collection Valid Users'; domain = $collDomain; origin = 'vsts'; originId = 'o-pcvu'; mailAddress = $null; subjectKind = 'group'; description = 'PCVU' }
+                ($fx.PcvuDesc)   = [PSCustomObject]@{ descriptor = $fx.PcvuDesc;   displayName = 'Project Collection Valid Users'; principalName = '[testorg]\Project Collection Valid Users'; domain = $collDomain; origin = 'vsts'; originId = 'o-pcvu'; mailAddress = $null; subjectKind = 'group'; description = 'PCVU' }
                 'vssgp.helper' = [PSCustomObject]@{ descriptor = 'vssgp.helper'; displayName = 'Org Helpers'; principalName = '[testorg]\Org Helpers'; domain = $collDomain; origin = 'vsts'; originId = 'o-helper'; mailAddress = $null; subjectKind = 'group'; description = 'Collection-scoped helper group' }
                 'vssgp.pvuA'   = [PSCustomObject]@{ descriptor = 'vssgp.pvuA';   displayName = 'Project Valid Users'; principalName = '[ProjA]\Project Valid Users'; domain = "vstfs:///Classification/TeamProject/$($fx.ProjAId)"; origin = 'vsts'; originId = 'o-pvuA'; mailAddress = $null; subjectKind = 'group'; description = 'A valid users' }
                 'vssgp.pvuB'   = [PSCustomObject]@{ descriptor = 'vssgp.pvuB';   displayName = 'Project Valid Users'; principalName = '[ProjB]\Project Valid Users'; domain = "vstfs:///Classification/TeamProject/$($fx.ProjBId)"; origin = 'vsts'; originId = 'o-pvuB'; mailAddress = $null; subjectKind = 'group'; description = 'B valid users' }
                 'vssgp.readA'  = [PSCustomObject]@{ descriptor = 'vssgp.readA';  displayName = 'Readers'; principalName = '[ProjA]\Readers'; domain = "vstfs:///Classification/TeamProject/$($fx.ProjAId)"; origin = 'vsts'; originId = 'o-readA'; mailAddress = $null; subjectKind = 'group'; description = 'A readers' }
                 'vssgp.contB'  = [PSCustomObject]@{ descriptor = 'vssgp.contB';  displayName = 'Contributors'; principalName = '[ProjB]\Contributors'; domain = "vstfs:///Classification/TeamProject/$($fx.ProjBId)"; origin = 'vsts'; originId = 'o-contB'; mailAddress = $null; subjectKind = 'group'; description = 'B contributors' }
+                'vssgp.shared' = [PSCustomObject]@{ descriptor = 'vssgp.shared'; displayName = 'Shared Readers'; principalName = '[testorg]\Shared Readers'; domain = $collDomain; origin = 'vsts'; originId = 'o-shared'; mailAddress = $null; subjectKind = 'group'; description = 'Custom collection group' }
+                'vssgp.buildB' = [PSCustomObject]@{ descriptor = 'vssgp.buildB'; displayName = 'Builders'; principalName = '[ProjB]\Builders'; domain = "vstfs:///Classification/TeamProject/$($fx.ProjBId)"; origin = 'vsts'; originId = 'o-buildB'; mailAddress = $null; subjectKind = 'group'; description = 'B builders' }
+                'vssgp.opsB'   = [PSCustomObject]@{ descriptor = 'vssgp.opsB';   displayName = 'Ops'; principalName = '[ProjB]\Ops'; domain = "vstfs:///Classification/TeamProject/$($fx.ProjBId)"; origin = 'vsts'; originId = 'o-opsB'; mailAddress = $null; subjectKind = 'group'; description = 'B ops' }
                 'vssgp.pvuOrg' = [PSCustomObject]@{ descriptor = 'vssgp.pvuOrg'; displayName = 'Project Valid Users'; principalName = '[testorg]\Project Valid Users'; domain = "vstfs:///Classification/TeamProject/$($fx.OrgProjId)"; origin = 'vsts'; originId = 'o-pvuOrg'; mailAddress = $null; subjectKind = 'group'; description = 'Org-named project valid users' }
             }
             $users = @{
@@ -67,6 +72,8 @@ Describe 'Nested groups owned by another project are not expanded (issue #9)' {
                 'aad.userC' = 'userC@testorg.example'
                 'aad.userD' = 'userD@testorg.example'
                 'aad.userE' = 'userE@testorg.example'
+                'aad.userF' = 'userF@testorg.example'
+                'aad.userG' = 'userG@testorg.example'
             }
 
             if ($Method -eq 'Post' -and $Uri -like '*subjectlookup*') {
@@ -86,12 +93,15 @@ Describe 'Nested groups owned by another project are not expanded (issue #9)' {
             if ($Uri -like '*direction=down*') {
                 $descriptor = ($Uri -replace '.*Memberships/', '') -replace '\?.*', ''
                 $down = @{
-                    'vssgp.pcvu'   = @('vssgp.pvuA', 'vssgp.pvuB', 'vssgp.pvuOrg', 'vssgp.helper')
-                    'vssgp.helper' = @('aad.userD')
-                    'vssgp.pvuA'   = @('aad.userA')
+                    ($fx.PcvuDesc)   = @('vssgp.pvuA', 'vssgp.pvuB', 'vssgp.pvuOrg', 'vssgp.helper', 'vssgp.shared')
+                    'vssgp.helper' = @('aad.userD', 'vssgp.opsB')
+                    'vssgp.opsB'   = @('aad.userG')
+                    'vssgp.pvuA'   = @('aad.userA', 'vssgp.readA')
                     'vssgp.pvuB'   = @('aad.userB')
                     'vssgp.pvuOrg' = @('aad.userC')
-                    'vssgp.readA'  = @('vssgp.contB')
+                    'vssgp.readA'  = @('vssgp.contB', 'vssgp.shared')
+                    'vssgp.shared' = @('vssgp.buildB')
+                    'vssgp.buildB' = @('aad.userF')
                     'vssgp.contB'  = @('aad.userE')
                 }
                 $val = if ($down.ContainsKey($descriptor)) { @($down[$descriptor] | ForEach-Object { [PSCustomObject]@{ memberDescriptor = $_ } }) } else { @() }
@@ -105,12 +115,12 @@ Describe 'Nested groups owned by another project are not expanded (issue #9)' {
             }
             if ($Uri -like '*scopeDescriptor=*') {
                 # Stands in for the ACL harvest: ProjA holds an ACE for the collection group.
-                if ($Uri -like "*scope-$($fx.ProjAId)*") { return [PSCustomObject]@{ value = @($groups['vssgp.pcvu']) } }
+                if ($Uri -like "*scope-$($fx.ProjAId)*") { return [PSCustomObject]@{ value = @($groups[$fx.PcvuDesc]) } }
                 return [PSCustomObject]@{ value = @() }
             }
             if ($Uri -like '*graph/users*') { return [PSCustomObject]@{ value = @() } }
             if ($Uri -like '*graph/groups*') {
-                return [PSCustomObject]@{ value = @($groups['vssgp.pvuA'], $groups['vssgp.pvuB'], $groups['vssgp.pvuOrg'], $groups['vssgp.pcvu'], $groups['vssgp.helper'], $groups['vssgp.readA'], $groups['vssgp.contB']) }
+                return [PSCustomObject]@{ value = @($groups['vssgp.pvuA'], $groups['vssgp.pvuB'], $groups['vssgp.pvuOrg'], $groups[$fx.PcvuDesc], $groups['vssgp.helper'], $groups['vssgp.readA'], $groups['vssgp.contB'], $groups['vssgp.shared'], $groups['vssgp.buildB'], $groups['vssgp.opsB']) }
             }
             if ($Uri -like '*/_apis/teams*') { return [PSCustomObject]@{ value = @() } }
             if ($Uri -like '*/_apis/projects*') {
@@ -139,6 +149,10 @@ Describe 'Nested groups owned by another project are not expanded (issue #9)' {
         @($script:rowsA | Where-Object { $_.PrincipalName -eq 'userC@testorg.example' }).Count | Should -Be 0
     }
 
+    It 'does not expand another project''s group reached through a collection group inside Project Collection Valid Users' {
+        @($script:rowsA | Where-Object { $_.PrincipalName -eq 'userG@testorg.example' }).Count | Should -Be 0
+    }
+
     It 'still reports the nesting edge to the other project''s group' {
         @($script:rowsA | Where-Object { $_.GroupName -eq '[testorg]\Project Collection Valid Users' -and $_.PrincipalName -eq '[ProjB]\Project Valid Users' }).Count | Should -Be 1
     }
@@ -149,6 +163,18 @@ Describe 'Nested groups owned by another project are not expanded (issue #9)' {
 
     It 'still expands another project''s group nested directly in a project group, since that is a real grant' {
         @($script:rowsA | Where-Object { $_.GroupName -eq '[ProjB]\Contributors' -and $_.PrincipalName -eq 'userE@testorg.example' }).Count | Should -Be 1
+    }
+
+    It 'still expands another project''s group reached through a custom collection group' {
+        @($script:rowsA | Where-Object { $_.GroupName -eq '[ProjB]\Builders' -and $_.PrincipalName -eq 'userF@testorg.example' }).Count | Should -Be 1
+    }
+
+    It 'reports a group reached by both a restricted and a normal path once' {
+        @($script:rowsA | Where-Object { $_.GroupName -eq '[testorg]\Shared Readers' -and $_.PrincipalName -eq '[ProjB]\Builders' }).Count | Should -Be 1
+    }
+
+    It 'keeps a project group''s own rows when it was already walked inside another project group' {
+        @($script:rowsA | Where-Object { $_.GroupName -eq '[ProjA]\Readers' -and $_.PrincipalName -eq '[ProjB]\Contributors' -and $_.GroupDescription -eq 'A readers' }).Count | Should -Be 1
     }
 
     It 'still reports each project''s own members in its own file' {
