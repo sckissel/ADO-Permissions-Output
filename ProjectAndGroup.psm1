@@ -203,8 +203,10 @@ function Get-GroupMembershipReport(){
     # requested ones) because a Build Service identity from any project can appear
     # in permissions/membership of the requested project.
     $projectIdToName = @{}
+    $projectNameToId = @{}
     foreach ($p in $orgProjects.value) {
         $projectIdToName[$p.id] = $p.Name
+        $projectNameToId[$p.Name] = $p.id
     }
 
     # Per-project scoped group fetch. The org-level graph/groups call does not
@@ -575,7 +577,20 @@ function Get-GroupMembershipReport(){
                         }
                     }
                     elseif ($item.memberDescriptor -like "vssgp.*") {
-                        if ($vssGroupsResolved.Add($item.memberDescriptor)) {
+                        # Don't expand another project's group reached through a collection group such as
+                        # Project Collection Valid Users (#9). Ownership uses the domain, not the [Name]\ prefix,
+                        # since a project can share the org's name.
+                        $nestedGroup = $groupsByDescriptor[$item.memberDescriptor]
+                        $nestedDomain = if ($nestedGroup -and $nestedGroup.domain) { $nestedGroup.domain } else { $memberDetails.domain }
+                        $ownerMatch = [regex]::Match([string]$nestedDomain, '^vstfs:///Classification/TeamProject/(.+)$')
+                        $ownerProjectId = if ($ownerMatch.Success) { $ownerMatch.Groups[1].Value } else { $null }
+                        $currentProjectId = $projectNameToId[$projectDisplayName]
+                        $parentGroup = $groupsByDescriptor[$descriptor]
+                        $parentIsCollectionScoped = ($parentGroup -and $parentGroup.domain -and $parentGroup.domain -notlike 'vstfs:///Classification/TeamProject/*')
+                        if ($parentIsCollectionScoped -and $ownerProjectId -and $currentProjectId -and $ownerProjectId -ne $currentProjectId) {
+                            Write-Log -Message "Not expanding another project's group reached through collection group ${parentName}: $($memberDetails.principalName)" -Level 'Info' -FunctionName 'Resolve-GroupMembers'
+                        }
+                        elseif ($vssGroupsResolved.Add($item.memberDescriptor)) {
                             Write-Log -Message "Recursing into nested VSS group: $($memberDetails.displayName)" -Level 'Info' -FunctionName 'Resolve-GroupMembers'
                             Resolve-GroupMembers -descriptor $item.memberDescriptor `
                                 -parentName $memberDetails.principalName `
