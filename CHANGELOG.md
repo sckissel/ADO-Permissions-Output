@@ -3,7 +3,7 @@ title: Changelog
 description: Version history and notable changes for ADO Permissions Output
 ---
 
-## Unreleased
+## v1.1.5 (2026-12-17)
 
 ### Fixed
 
